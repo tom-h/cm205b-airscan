@@ -1,0 +1,14 @@
+include LICENSE README.md CONTRIBUTING.md PUBLIC_FILES.txt .gitignore
+exclude AGENTS.md CONTEXT.md
+recursive-include docs *.md
+recursive-include tools *.py
+recursive-include tests *.py *.jpg *.md
+recursive-include .github *.yml
+prune docs/agents
+prune .local
+prune .scratch
+prune .agents
+prune archive
+prune output
+prune tmp
+global-exclude __pycache__ *.py[cod] .DS_Store
