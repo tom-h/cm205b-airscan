@@ -8,6 +8,7 @@ PUBLIC_FILES.txt
 README.md
 docs/ARCHITECTURE.md
 docs/HARDWARE-SAFETY.md
+docs/PRINTING.md
 docs/PRIVACY.md
 docs/QUALIFICATION.md
 docs/STATUS.md

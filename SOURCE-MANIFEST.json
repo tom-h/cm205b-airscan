@@ -1,5 +1,5 @@
 {
-  "files": 86,
+  "files": 87,
   "findings": [],
   "manifest": {
     ".github/workflows/ci.yml": "38df9a84b4db96726f847f638befe9953f5e2127eb48e88600b98bbea40ee3f6",
@@ -7,10 +7,11 @@
     "CONTRIBUTING.md": "033388b9000f7e2bf3c0263d1b19627b987fdb7339542cf04f362d2526185e7c",
     "LICENSE": "edaef632cbb643e4e7a221717a6c441a4c1a7c918e6e4d56debc3d8739b233f6",
     "MANIFEST.in": "690b9120d345dab9eb856d6d1aa72fff9a4cb90e530df6271964d0a7557753c1",
-    "PUBLIC_FILES.txt": "aac16bda34ec78db26bcb8b2cafde4d253ae71c393d1c32250c640a29c9acf67",
+    "PUBLIC_FILES.txt": "c29f239bfbc2f08da7094b6bebb7b7b91e8232d8586d6018ef7715ab5315f851",
     "README.md": "23e5739e804128ee572b16304c9ac987bb3359a6e47a8a233c5d086e45ff5cd4",
     "docs/ARCHITECTURE.md": "21968088aacd60f75f8ab7b2de8c8f24428a69621e1033944f8a69f34961d400",
     "docs/HARDWARE-SAFETY.md": "b207de316a0fd61e2b0d38581580c7c6b07504437b53682e1ebb699b345c050f",
+    "docs/PRINTING.md": "2d9318b18d47a925ef99cf1e40b6810c0d32d7eed97f0a824f5083bcc5c12bbb",
     "docs/PRIVACY.md": "33340e3f2daef70cfdeb31fd43f5a375831d89d35c7ebd15397af700c428956c",
     "docs/QUALIFICATION.md": "6c36d348284d1ab3a06716a0dd8519311b0d320cdc6ece49425f4b27fd055e9a",
     "docs/STATUS.md": "875eeb9ba79a124c7c91b835b7e84336db9388489b24e129eecb1d374d0ef8f3",
