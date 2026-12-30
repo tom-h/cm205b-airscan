@@ -11,6 +11,7 @@ from .contract import (
     RGB300_PREVIEW_CONTRACT,
     RGB600_A4_CONTRACT,
 )
+from .native_rgb600 import NativeRgb600Plan
 from .physical import (
     AcquiredDocument,
     AcquisitionIntegrityError,
@@ -136,6 +137,19 @@ class CoordinatedPhysicalBoundary:
         return self._acquire(
             operation=self._rgb600_acquisition.acquire_rgb600_a4_jpeg,
             expected_raster_bytes=RGB600_A4_CONTRACT.expected_raster_bytes,
+            cancel_requested=cancel_requested,
+        )
+
+    def acquire_native_rgb600(
+        self,
+        plan: NativeRgb600Plan,
+        *,
+        operation: Callable[..., AcquiredDocument],
+        cancel_requested: Callable[[], bool],
+    ) -> PhysicalAcquisitionResult:
+        return self._acquire(
+            operation=operation,
+            expected_raster_bytes=plan.expected_raster_bytes,
             cancel_requested=cancel_requested,
         )
 

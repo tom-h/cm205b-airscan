@@ -24,7 +24,10 @@ def unit_text(runtime, release):
     allow = "\n".join("IPAddressAllow=" + network for network in runtime["trusted_lans"])
     return f"""[Unit]
 Description=CM205b AirScan service
-After=network.target cups.service
+Wants=network-online.target
+After=network-online.target cups.service
+StartLimitIntervalSec=180s
+StartLimitBurst=10
 [Service]
 Type=simple
 User={runtime["account"]}
@@ -36,7 +39,8 @@ RuntimeDirectoryPreserve=yes
 UMask=0077
 KillMode=mixed
 TimeoutStopSec=300
-Restart=no
+Restart=on-failure
+RestartSec=10s
 MemoryMax={runtime["memory_limit"]}
 LimitFSIZE={runtime["storage_limit"]}
 ProtectSystem=full

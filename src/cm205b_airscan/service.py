@@ -16,6 +16,7 @@ from .discovery import DiscoveryConfig, DiscoveryPublisher, DiscoveryRecord
 from .escl import _AcceptedScanSettings, _capabilities, _job_info, _status, _supported_scan_settings
 from .http import BoundedHTTPRequestHandler, BoundedHTTPServer
 from .jobs import ScanJobs
+from .native_rgb600 import plan_native_rgb600
 from .preview import encode_greyscale_preview_document, encode_preview_document
 from .raster import (
     MAX_DOCUMENT_BYTES,
@@ -25,8 +26,9 @@ from .raster import (
     encode_rgb300_region_document,
     encode_rgb600_region_document,
     encode_text300_region_document,
+    render_native_rgb600_document,
 )
-from .source import ScanSource, ScanSourceError
+from .source import NativeRgb600ScanSource, ScanSource, ScanSourceError
 
 
 def _acquire_document(
@@ -91,6 +93,7 @@ def _handler(
     preview_source: ScanSource | None,
     greyscale_source: ScanSource | None,
     rgb600_source: ScanSource | None,
+    rgb600_region_source: NativeRgb600ScanSource | None,
     capability_uuid: str | None,
     jobs: ScanJobs,
 ) -> type[BoundedHTTPRequestHandler]:
@@ -199,7 +202,25 @@ def _handler(
                 )
             )
 
+            use_native = (
+                rgb600_region_source is not None
+                and accepted.output_resolution == 600
+                and plan_native_rgb600(accepted.region) is not None
+            )
+
             def acquire(cancel_requested: Callable[[], bool]) -> bytes:
+                if use_native and rgb600_region_source is not None:
+                    jpeg = rgb600_region_source.scan_region(
+                        accepted.region, cancel_requested=cancel_requested
+                    )
+                    if cancel_requested():
+                        raise ScanSourceError("scan was canceled after cleanup")
+                    return render_native_rgb600_document(
+                        jpeg,
+                        accepted.document_format,
+                        accepted.region,
+                        max_document_bytes=config.max_document_bytes,
+                    )
                 return _acquire_document(scan_source, accepted, config, cancel_requested)
 
             job_id = jobs.create(document_format=accepted.document_format, acquire=acquire)
@@ -272,6 +293,7 @@ def run_service(
     preview_source: ScanSource | None = None,
     greyscale_source: ScanSource | None = None,
     rgb600_source: ScanSource | None = None,
+    rgb600_region_source: NativeRgb600ScanSource | None = None,
     discovery: DiscoveryConfig | None = None,
     publisher: DiscoveryPublisher | None = None,
 ) -> Iterator[str]:
@@ -294,6 +316,7 @@ def run_service(
         preview_source,
         greyscale_source,
         rgb600_source,
+        rgb600_region_source,
         discovery.uuid if discovery is not None else None,
         jobs,
     )

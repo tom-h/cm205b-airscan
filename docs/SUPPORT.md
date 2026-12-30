@@ -9,10 +9,23 @@
 | Overview | RGB 300 × 300 dpi | 620 × 877 at 75 dpi | JPEG, PNG, single-page PDF |
 
 Regions use a top-left origin and integer 1/300-inch coordinates within a
-2480 × 3508 area. Acquisition captures the accepted full-page raster; extraction
-happens after device cleanup. A 600-dpi region has twice the pixel width and
-height of the same 300-dpi region. Source acquisition extents and delivered A4
-extents differ; `contract.py` and `geometry.py` keep those definitions separate.
+2480 × 3508 area. By default, acquisition captures the accepted full-page raster
+and extraction happens after device cleanup. A 600-dpi region has twice the
+pixel width and height of the same 300-dpi region. Source acquisition extents
+and delivered A4 extents differ; `contract.py` and `geometry.py` keep those
+definitions separate.
+
+An operator can opt in to **approximate RGB600 regions** with
+`"approximate_rgb600_regions": true` in the scanner deployment configuration.
+Eligible selections use a padded native window, then crop at the nominal
+coordinates without resampling. The result has the requested dimensions and
+600-dpi density, but content can be slightly shifted; use the default route for
+exact placement or tight framing. The 1 mm experimental placement criterion is
+not a guaranteed bound for every selection. Full-page, near-edge and large
+selections use the full-page route, chosen before acquisition. A native failure
+is a failed job, not an automatic full-page rescan. The switch leaves 300 dpi,
+75-dpi overview, and the advertised settings unchanged. The integrated opt-in
+route has not yet been physically qualified.
 
 Text has a threshold from 0 to 255, default 127; equality maps to black.
 Greyscale and Text at 600 dpi, Text JPEG, asymmetric resolutions, other final

@@ -38,6 +38,7 @@ src/cm205b_airscan/helper_client.py
 src/cm205b_airscan/http.py
 src/cm205b_airscan/jobs.py
 src/cm205b_airscan/linux.py
+src/cm205b_airscan/native_rgb600.py
 src/cm205b_airscan/physical.py
 src/cm205b_airscan/preview.py
 src/cm205b_airscan/preview_helper.py
@@ -66,6 +67,7 @@ tests/test_http_limits.py
 tests/test_job_lifecycle.py
 tests/test_libusb_transport.py
 tests/test_linux_host.py
+tests/test_native_rgb600.py
 tests/test_output_matrix.py
 tests/test_physical_source.py
 tests/test_preview.py

@@ -217,12 +217,16 @@ class PrivilegedHelperTest(unittest.TestCase):
     def _command(self, kind, configured, failure=None):
         # Resolve process identity before importing helpers, just as a command does.
         script = (
-            "import os; os.geteuid = lambda: 0; "
+            "import os, sys; os.geteuid = lambda: 0; "
+            "sys.path.insert(0, sys.argv[1]); "
             "from test_privileged_helper import _exercise_command; "
             f"_exercise_command({kind!r}, {configured!r}, {failure!r})"
         )
         completed = subprocess.run(
-            (sys.executable, "-c", script), capture_output=True, timeout=30, check=False
+            (sys.executable, "-c", script, str(Path(__file__).resolve().parent)),
+            capture_output=True,
+            timeout=30,
+            check=False,
         )
         self.assertEqual(completed.returncode, 0, completed.stderr.decode())
         self.assertEqual(completed.stdout, b"")

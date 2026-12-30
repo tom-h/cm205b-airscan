@@ -5,6 +5,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Protocol
 
+from .geometry import ScanRegion
+
 
 class ScanSourceError(RuntimeError):
     """Expected source failure that is safe to expose only as a failed job."""
@@ -22,6 +24,10 @@ class ScanSourceCancelled(ScanSourceError):
 
 class ScanSource(Protocol):
     def scan(self, *, cancel_requested: Callable[[], bool]) -> bytes: ...
+
+
+class NativeRgb600ScanSource(Protocol):
+    def scan_region(self, region: ScanRegion, *, cancel_requested: Callable[[], bool]) -> bytes: ...
 
 
 class SyntheticScanSource:

@@ -21,15 +21,6 @@ PATTERNS = {
     "email-address": rb"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b",
 }
 
-# Exact, accepted outgoing settings contracts only; no incoming USB payloads.
-OUTGOING_CONTRACTS = {
-    "src/cm205b_airscan/contract.py": {
-        "c83ce1eb27ea6c94a6a999369f7604e25f6a017846f37e60adf9738ba8ffdea0",
-        "697eac327b0472aef47297e37fb925d6b1eadc95e8d3c0f9313bcb50bdff6900",
-        "7a27c9e5c3545dfe7582b2fad88fa3c13bbc3ca705debdd72753df3ee16688a4",
-        "fb340f2a769bd18b88d2385aaced2e199d7c2eff708cc0ee645163baf6266e8f",
-    },
-}
 SYNTHETIC_FIXTURES = {
     "tests/fixtures/synthetic-a4-300.jpg": "accc502bebafaaf573dcd1eb88ef64728f8885a8367200a9c152f368f45a9305",
 }
@@ -108,20 +99,13 @@ def review_files(root, files):
                 findings.append({"file": name, "kind": "invalid-python"})
                 continue
             for value in constants:
-                payload = None
                 # Long textual XML/HTTP fixtures and regexes are source, not binary captures.
-                if isinstance(value, bytes) and len(value) > 64 and not value.isascii():
-                    payload = value
-                elif (
+                if (isinstance(value, bytes) and len(value) > 64 and not value.isascii()) or (
                     isinstance(value, str)
                     and len(value) >= 128
                     and re.fullmatch("[0-9a-fA-F]+", value)
                     and len(value) % 2 == 0
                 ):
-                    payload = bytes.fromhex(value)
-                if payload is not None and hashlib.sha256(
-                    payload
-                ).hexdigest() not in OUTGOING_CONTRACTS.get(name, set()):
                     findings.append({"file": name, "kind": "unreviewed-embedded-payload"})
                     break
     return {

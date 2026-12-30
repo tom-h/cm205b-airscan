@@ -14,10 +14,12 @@ from .contract import (
     RGB600_A4_CONTRACT,
     RecordedRasterContract,
 )
+from .native_rgb600 import NativeRgb600Plan
 from .physical import (
     AcquiredDocument,
     AcquisitionIntegrityError,
     TemporaryScannerBusy,
+    UsbBulkReadError,
 )
 from .source import ScanSourceCancelled
 
@@ -102,7 +104,7 @@ class _RecordedRasterAcquisition:
     def __init__(
         self,
         *,
-        contract: RecordedRasterContract,
+        contract: RecordedRasterContract | NativeRgb600Plan,
         transport_factory: Callable[[], ScannerTransport],
         encode: Callable[[bytes | bytearray], bytes],
         guard_factory: Callable[[int], AcquisitionGuard] = SignalAcquisitionGuard,
@@ -113,6 +115,7 @@ class _RecordedRasterAcquisition:
         raster_factory: Callable = bytearray,
         drain_on_output_limit: bool = False,
         drain_on_cancel: bool = False,
+        overrun_drain_reference: RecordedRasterContract | None = None,
     ) -> None:
         if not 1 <= lock_attempts <= 10 or not 0 < lock_retry_seconds <= 2.0:
             raise ValueError("lock retry policy exceeds recorded bounds")
@@ -127,12 +130,20 @@ class _RecordedRasterAcquisition:
         self._raster_factory = raster_factory
         self._drain_on_output_limit = drain_on_output_limit
         self._drain_on_cancel = drain_on_cancel
+        if overrun_drain_reference is not None and (
+            overrun_drain_reference not in (RGB300_A4_CONTRACT, RGB600_A4_CONTRACT)
+            or contract.expected_raster_bytes >= overrun_drain_reference.expected_raster_bytes
+            or contract.deadline_seconds != overrun_drain_reference.deadline_seconds
+        ):
+            raise ValueError("overrun discard requires a larger recorded reference")
+        self._overrun_drain_reference = overrun_drain_reference
 
     def acquire(self, *, cancel_requested: Callable[[], bool] = lambda: False) -> AcquiredDocument:
         settings = self._contract.settings_packet()
         transport = self._transport_factory()
         raster = self._raster_factory()
         band_count = 0
+        overrun = False
         locked = False
         scan_started = False
         completed = False
@@ -147,6 +158,10 @@ class _RecordedRasterAcquisition:
         recovery_unlock_status: int | None = None
         cleanup_recovery: str | None = None
         unlock_failure: str | None = None
+        stream_stage = "header"
+        stream_expected = stream_received = 0
+        stream_reason: str | None = None
+        stream_failure: dict[str, object] | None = None
         guard = self._guard_factory(self._contract.deadline_seconds)
 
         def check_canceled() -> None:
@@ -164,17 +179,27 @@ class _RecordedRasterAcquisition:
                 raise ScanSourceCancelled("scan cancellation completed")
 
         def exact(length: int) -> bytes:
+            nonlocal stream_expected, stream_received, stream_reason
             value = bytearray()
+            track = self._diagnostic_observer is not None and phase == "raster-stream"
+            if track:
+                stream_expected, stream_received = length, 0
             while len(value) < length:
                 chunk = transport.read(length - len(value))
                 if not chunk or len(chunk) > length - len(value):
+                    if track:
+                        stream_reason = "overlong-read" if chunk else "empty-read"
                     raise AcquisitionIntegrityError("invalid or zero-length USB read")
                 value.extend(chunk)
+                if track:
+                    stream_received = len(value)
             return bytes(value)
 
         def header() -> bytes:
+            nonlocal stream_reason
             value = exact(8)
             if value[0] not in (ord("S"), ord("D")):
+                stream_reason = "unexpected-response"
                 raise AcquisitionIntegrityError("unexpected USB response type")
             return value
 
@@ -221,29 +246,46 @@ class _RecordedRasterAcquisition:
             phase = "raster-stream"
             while True:
                 check_canceled()
+                stream_stage = "header"
                 response = header()
                 if response[0] == ord("S"):
                     transport.stop_read_stream()
                     terminal_status = response[1]
                     if terminal_status != 0:
+                        stream_reason = "device-status"
                         raise AcquisitionIntegrityError("scan ended with a nonzero device status")
                     completed = True
                     break
 
                 band_length = int.from_bytes(response[1:5], "little")
                 if not 0 < band_length <= MAX_BAND_BYTES:
+                    stream_reason = "invalid-band-length"
                     raise AcquisitionIntegrityError("invalid USB data-band length")
-                if (
-                    len(raster) + band_length > self._contract.expected_raster_bytes
-                    or band_count >= self._contract.max_bands
-                ):
+                byte_limit = self._contract.expected_raster_bytes
+                band_limit = self._contract.max_bands
+                next_bytes = len(raster) + band_length
+                reference = self._overrun_drain_reference
+                if reference is not None and (overrun or next_bytes > byte_limit):
+                    if not overrun:
+                        overrun = True
+                        received = len(raster)
+                        if hasattr(raster, "discard"):
+                            raster.discard()
+                        raster = _DiscardRaster(received)
+                        operation_error = AcquisitionIntegrityError("experimental raster overrun")
+                    byte_limit = reference.expected_raster_bytes
+                    band_limit = reference.max_bands
+                if next_bytes > byte_limit or band_count >= band_limit:
+                    stream_reason = "raster-limit"
                     raise AcquisitionIntegrityError(
                         "scan exceeded the recorded raster or band limit"
                     )
                 from .physical import EncodedDocumentLimitError
 
                 received_before = len(raster)
+                stream_stage = "band"
                 band = exact(band_length)
+                stream_stage = "raster"
                 try:
                     raster.extend(band)
                 except EncodedDocumentLimitError as error:
@@ -261,10 +303,26 @@ class _RecordedRasterAcquisition:
                 check_canceled()
 
             phase = "raster-validation"
-            if len(raster) != self._contract.expected_raster_bytes:
+            if not overrun and len(raster) != self._contract.expected_raster_bytes:
                 raise AcquisitionIntegrityError("physical raster byte count mismatch")
         except Exception as error:
             operation_error = error
+            if phase == "raster-stream" and self._diagnostic_observer is not None:
+                # Snapshot before any abort/unlock reads overwrite the counters.
+                stream_failure = {
+                    "stage": stream_stage,
+                    "reason": stream_reason
+                    or ("interrupted" if isinstance(error, TimeoutError) else "stream-error"),
+                    "expected_bytes": stream_expected,
+                    "received_bytes": stream_received,
+                }
+                if isinstance(error, UsbBulkReadError):
+                    stream_failure["reason"] = (
+                        "usb-timeout" if error.timed_out else "usb-read-error"
+                    )
+                    stream_failure["usb_code"] = error.code
+                    if error.received_bytes is not None:
+                        stream_failure["received_bytes"] = stream_received + error.received_bytes
         finally:
             try:
                 guard.protect_cleanup()
@@ -340,6 +398,8 @@ class _RecordedRasterAcquisition:
                     "recovery_unlock_status": recovery_unlock_status,
                     "cleanup_recovery": cleanup_recovery,
                     "unlock_failure": unlock_failure,
+                    **({"oversized_response": overrun} if self._overrun_drain_reference else {}),
+                    **({"stream_failure": stream_failure} if stream_failure is not None else {}),
                     "band_count": band_count,
                     "raster_bytes_received": len(raster),
                     "device_completed": completed,

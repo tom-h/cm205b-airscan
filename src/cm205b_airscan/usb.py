@@ -10,7 +10,7 @@ from collections.abc import Callable
 from typing import Protocol
 
 from .acquisition import MAX_BAND_BYTES
-from .physical import AcquisitionIntegrityError
+from .physical import AcquisitionIntegrityError, UsbBulkReadError
 
 VENDOR_ID = 0x0550
 PRODUCT_ID = 0x00FF
@@ -641,17 +641,17 @@ class CtypesLibusbApi:
     def bulk_read(self, handle, endpoint: int, length: int, timeout_ms: int) -> bytes:
         buffer = (ctypes.c_ubyte * length)()
         transferred = ctypes.c_int()
-        self._check(
-            self._usb.libusb_bulk_transfer(
-                handle,
-                endpoint,
-                buffer,
-                length,
-                ctypes.byref(transferred),
-                timeout_ms,
-            ),
-            "USB bulk read",
+        result = self._usb.libusb_bulk_transfer(
+            handle, endpoint, buffer, length, ctypes.byref(transferred), timeout_ms
         )
+        if result < 0:
+            # Only a timeout defines a potentially useful partial count here.
+            partial = (
+                transferred.value
+                if result == UsbBulkReadError.TIMEOUT_CODE and 0 <= transferred.value <= length
+                else None
+            )
+            raise UsbBulkReadError(result, partial)
         if not 0 <= transferred.value <= length:
             raise AcquisitionIntegrityError("invalid USB transfer count")
         return bytes(buffer[: transferred.value])

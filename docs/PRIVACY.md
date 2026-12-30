@@ -9,9 +9,10 @@ history are outside the public inventory.
 The checks reject symlinks, traversal, private directories, missing files, user
 home paths, private network addresses, email addresses and common credential
 markers. One explicitly invented path in a negative test is allowlisted by
-exact value; no entire test file is exempt. One generated JPEG fixture and four
-outgoing scanner settings contracts are hash-pinned. Other binary artifacts and
-unreviewed long hexadecimal payloads are rejected.
+exact value; no entire test file is exempt. One generated JPEG fixture is
+hash-pinned. The scanner encoder checks the four outgoing requests against
+recorded hashes at runtime; no embedded packet exemption is needed in the
+exporter. Other binary artifacts and long hexadecimal payloads are rejected.
 
 Automated checks supplement manual review. They cannot guarantee that text is
 free of personal information, identify every copied device identifier, or prove

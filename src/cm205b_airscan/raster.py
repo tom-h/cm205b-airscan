@@ -15,6 +15,7 @@ from .contract import (
     RGB600_A4_CONTRACT,
 )
 from .geometry import RGB300_A4_REGION, ScanRegion
+from .native_rgb600 import NativeRgb600Plan
 from .physical import AcquisitionIntegrityError
 
 RGB300_A4_OUTPUT_SIZE = (2480, 3508)
@@ -360,6 +361,39 @@ def encode_rgb600_region_document(
         dpi=600,
         max_document_bytes=max_document_bytes,
     )
+
+
+def encode_native_rgb600_jpeg(raster: bytes | bytearray, plan: NativeRgb600Plan) -> bytes:
+    """Crop nominal coordinates inside the padded native RGB raster, without resampling."""
+    if len(raster) != plan.expected_raster_bytes:
+        raise AcquisitionIntegrityError("native raster byte count mismatch")
+    x, y, right, bottom = plan.crop_box
+    width, height = plan.window[2:]
+    if not (0 <= x < right <= width and 0 <= y < bottom <= height):
+        raise AcquisitionIntegrityError("native crop exceeds captured raster")
+    with closing(Image.frombytes("RGB", (width, height), raster)) as image:
+        with closing(image.crop(plan.crop_box)) as output:
+            return _image_document(output, "image/jpeg", dpi=600)
+
+
+def render_native_rgb600_document(
+    jpeg: bytes, document_format: str, region: ScanRegion, *, max_document_bytes: int
+) -> bytes:
+    """Validate an already-cropped RGB600 JPEG before using it as the client result."""
+    size = (region.width * 2, region.height * 2)
+    if document_format not in SUPPORTED_RGB600_A4_FORMATS:
+        raise AcquisitionIntegrityError("unsupported RGB600 region document format")
+    with _decoded_rgb_jpeg(jpeg, size=size, label="native RGB600", required_dpi=600) as source:
+        document = (
+            _image_document(source, "image/png", dpi=600)
+            if document_format == "image/png"
+            else jpeg
+        )
+    if document_format == "application/pdf":
+        document = single_page_rgb_jpeg_pdf(document, size=size, dpi=600)
+    if not 0 < len(document) <= min(max_document_bytes, MAX_RGB600_DOCUMENT_BYTES):
+        raise AcquisitionIntegrityError("encoded document exceeds RGB600 policy")
+    return document
 
 
 def encode_rgb300_region_document(

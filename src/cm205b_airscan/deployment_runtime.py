@@ -16,7 +16,12 @@ from .contract import GREYSCALE300_A4_CONTRACT
 from .deployment import DeploymentError, safe_path
 from .deployment_config import validate_runtime
 from .greyscale_helper import GREYSCALE_HELPER_COMMAND
-from .helper_client import PrivilegedHelperBoundary, Rgb600PrivilegedHelperBoundary
+from .helper_client import (
+    NativeRgb600HelperSource,
+    PrivilegedHelperBoundary,
+    Rgb600PrivilegedHelperBoundary,
+)
+from .native_rgb600 import OPT_IN
 from .physical import PhysicalGreyscale300A4Source, PhysicalRgb300A4Source, PhysicalRgb600A4Source
 from .preview import PhysicalRgb300PreviewSource
 from .preview_helper_client import PrivilegedPreviewHelperBoundary
@@ -92,6 +97,9 @@ def service_options(config):
         "rgb600_source": PhysicalRgb600A4Source(
             boundary=Rgb600PrivilegedHelperBoundary(state_directory=runtime)
         ),
+        "rgb600_region_source": (
+            NativeRgb600HelperSource(state_directory=runtime) if config.get(OPT_IN) else None
+        ),
         "discovery": DiscoveryConfig(uuid=config["uuid"]) if config["discovery"] else None,
         "publisher": AvahiPublisher() if config["discovery"] else None,
     }
@@ -131,5 +139,9 @@ def helper_main(kind):
     from .helper import run_mode_helper
 
     return run_mode_helper(
-        kind, argv=sys.argv[1:], output=sys.stdout.buffer, config_loader=load_runtime
+        kind,
+        argv=sys.argv[1:],
+        output=sys.stdout.buffer,
+        config_loader=load_runtime,
+        request_fd=sys.stdin.fileno() if kind == "rgb600" else None,
     )

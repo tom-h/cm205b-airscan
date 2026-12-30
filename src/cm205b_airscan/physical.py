@@ -52,6 +52,21 @@ class AcquisitionIntegrityError(ScanSourceError):
     pass
 
 
+class UsbBulkReadError(AcquisitionIntegrityError):
+    """A failed synchronous bulk read; retain counts, never the received bytes."""
+
+    TIMEOUT_CODE = -7  # LIBUSB_ERROR_TIMEOUT
+
+    def __init__(self, code: int, received_bytes: int | None) -> None:
+        super().__init__(f"USB bulk read failed ({code})")
+        self.code = code
+        self.received_bytes = received_bytes
+
+    @property
+    def timed_out(self) -> bool:
+        return self.code == self.TIMEOUT_CODE
+
+
 class EncodedDocumentLimitError(AcquisitionIntegrityError):
     """A bounded encoder rejected further output; contains no image information."""
 

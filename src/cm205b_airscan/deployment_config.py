@@ -5,6 +5,7 @@ import re
 import uuid
 
 from .deployment import DeploymentError
+from .native_rgb600 import OPT_IN
 
 RUNTIME_KEYS = frozenset(
     (
@@ -31,7 +32,7 @@ RUNTIME_KEYS = frozenset(
 
 def validate_runtime(config):
     try:
-        if set(config) != RUNTIME_KEYS:
+        if set(config) - {OPT_IN} != RUNTIME_KEYS or type(config.get(OPT_IN, False)) is not bool:
             raise ValueError()
         address = ipaddress.IPv4Address(config["listen_address"])
         networks = [ipaddress.IPv4Network(n, strict=True) for n in config["trusted_lans"]]

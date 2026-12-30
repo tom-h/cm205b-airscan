@@ -127,8 +127,16 @@ unchanged. Native-raster encoders and acquisition/cleanup ordering are unchanged
 5. Deliver once. A disconnected client can retry the same result until expiry.
 
 `run_service` is the serving interface; its sources are injected. Tests substitute
-scripted sources and transports through the same interfaces. Device-specific
-settings are hash-checked; no speculative device model or resolution is admitted.
+scripted sources and transports through the same interfaces. `RecordedRasterContract.settings_packet()`
+encodes a four-byte command and 160 bytes of little-endian settings. Channel
+count determines colour selector and bit depth. The recorded requests have
+zero device origins; output regions never enter this encoder. Before replacing
+only the six clock bytes at offsets 16–21, it verifies the entire request at its
+recorded time against the approved hash for that mode. The opt-in approximate
+RGB600 path derives its request from the validated RGB600 packet and replaces
+only the rectangle, using a plan independently checked by the privileged helper.
+A matching protocol layout on another model is not permission to send these
+settings to it.
 
 The package initializer only exports the serving interface. Protocol helpers and
 job implementation stay in their own modules. Historical experiment names do

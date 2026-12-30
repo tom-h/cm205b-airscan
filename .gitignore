@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+.venv/
+build/
+dist/
+*.egg-info/
+# Private local history, issue records, scans, host configuration and generated output.
+.local/
+.scratch/
+.agents/
+archive/
+output/
+tmp/
+.env
+.env.*
+*.pem
+*.key
+*.log
+.ruff_cache/
+.pytest_cache/
+.DS_Store

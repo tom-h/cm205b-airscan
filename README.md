@@ -1,9 +1,7 @@
 # CM205b AirScan
 
 A Linux service that exposes a USB-connected **Fuji Xerox DocuPrint CM205b**
-over the local network using eSCL/AirScan. 
-
-This was a hobby project to test development using Codex using the Matt Pocock set of skills. 
+over the local network using eSCL/AirScan.
 
 ## Supported modes
 
@@ -62,6 +60,26 @@ Tests use generated images, scripted USB transports, temporary files and local
 HTTP/DNS-SD. They never request a physical scan. See
 [the architecture guide](docs/ARCHITECTURE.md).
 
+## Prepare source for GitHub
+
+```sh
+python tools/release_review.py
+python tools/export_source.py dist/cm205b-airscan-source
+```
+
+The export creates a folder and ZIP containing only [PUBLIC_FILES.txt](PUBLIC_FILES.txt),
+plus a SHA-256 manifest. It excludes Git history, local evidence, host configuration,
+and scanned documents. Start a **new Git repository from that exported folder**.
+Review the export before publishing and keep private workspace history separate.
+See [publication and privacy](docs/PRIVACY.md).
+
+## Acknowledgements
+
+Thanks to [nidan2703](https://github.com/nidan2703) for the independent
+[Xerox WorkCentre 6027 Linux driver](https://github.com/nidan2703/xerox-workcentre-6027-linux-driver)
+and its protocol notes. They helped us verify the CM205b's scan-settings packet
+layout and investigate scanner-side region capture. The CM205b implementation
+and device tests are separate; this project does not support the WorkCentre 6027.
 
 ## Licence
 

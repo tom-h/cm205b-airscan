@@ -44,6 +44,7 @@ class RuntimeConfigTests(unittest.TestCase):
             {"memory_limit": 0},
             {"storage_limit": 9999999999},
             {"interface": "eth0\nExecStart=evil"},
+            {"approximate_rgb600_regions": 1},
             {"unexpected": True},
         ):
             with self.subTest(change=change), self.assertRaises(DeploymentError):
@@ -125,6 +126,9 @@ class RuntimeConfigTests(unittest.TestCase):
         self.assertEqual(options["config"].acquisition_response_wait_seconds, 2)
         self.assertEqual(options["config"].listen_host, "127.0.0.1")
         self.assertIsNone(options["discovery"])
+        self.assertIsNone(options["rgb600_region_source"])
+        enabled = service_options(self.config() | {"approximate_rgb600_regions": True})
+        self.assertIsNotNone(enabled["rgb600_region_source"])
         self.assertEqual(
             set(options),
             {
@@ -133,6 +137,7 @@ class RuntimeConfigTests(unittest.TestCase):
                 "preview_source",
                 "greyscale_source",
                 "rgb600_source",
+                "rgb600_region_source",
                 "discovery",
                 "publisher",
             },
@@ -168,6 +173,20 @@ class RuntimeConfigTests(unittest.TestCase):
             self.assertIn("IPAddressDeny=any", unit)
             self.assertIn("IPAddressAllow=127.0.0.0/8", unit)
             self.assertIn("TimeoutStopSec=300", unit)
+
+    def test_unit_waits_for_network_and_bounds_failure_restarts(self):
+        from configparser import ConfigParser
+
+        from cm205b_airscan.deployment_bundle import unit_text
+
+        unit = ConfigParser(strict=False)
+        unit.read_string(unit_text(self.config(), "review14"))
+        self.assertIn("network-online.target", unit["Unit"]["Wants"].split())
+        self.assertEqual(unit["Unit"]["After"].split(), ["network-online.target", "cups.service"])
+        self.assertEqual(unit["Unit"]["StartLimitIntervalSec"], "180s")
+        self.assertEqual(unit["Unit"]["StartLimitBurst"], "10")
+        self.assertEqual(unit["Service"]["Restart"], "on-failure")
+        self.assertEqual(unit["Service"]["RestartSec"], "10s")
 
     def test_unit_preserves_runtime_for_empty_only_host_namespace_cleanup(self):
         from cm205b_airscan.deployment_bundle import unit_text

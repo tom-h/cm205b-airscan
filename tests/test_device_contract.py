@@ -1,8 +1,15 @@
 import datetime
 import hashlib
+import struct
 import unittest
+from dataclasses import replace
 
-from cm205b_airscan.contract import RGB300_A4_CONTRACT, RGB600_A4_CONTRACT
+from cm205b_airscan.contract import (
+    GREYSCALE300_A4_CONTRACT,
+    RGB300_A4_CONTRACT,
+    RGB300_PREVIEW_CONTRACT,
+    RGB600_A4_CONTRACT,
+)
 
 
 class DeviceContractTest(unittest.TestCase):
@@ -38,14 +45,48 @@ class DeviceContractTest(unittest.TestCase):
         self.assertEqual(RGB300_A4_CONTRACT.expected_raster_bytes, 26_357_760)
 
     def test_only_recorded_clock_bytes_may_change(self) -> None:
-        first = RGB300_A4_CONTRACT.settings_packet(now=datetime.datetime(2026, 9, 7, 21, 47))
-        second = RGB300_A4_CONTRACT.settings_packet(now=datetime.datetime(4097, 1, 2, 3, 4))
+        for contract in (
+            RGB300_A4_CONTRACT,
+            RGB300_PREVIEW_CONTRACT,
+            GREYSCALE300_A4_CONTRACT,
+            RGB600_A4_CONTRACT,
+        ):
+            with self.subTest(contract=contract.name):
+                first = contract.settings_packet(now=datetime.datetime(2026, 9, 7, 21, 47))
+                second = contract.settings_packet(now=datetime.datetime(4097, 1, 2, 3, 4))
+                self.assertEqual(len(second), 164)
+                self.assertEqual(second[:4], b"I\0\0\0")
+                self.assertEqual(first[:16], second[:16])
+                self.assertEqual(second[16:22], bytes((1, 16, 1, 2, 3, 4)))
+                self.assertEqual(first[22:], second[22:])
+                self.assertEqual(
+                    struct.unpack_from("<2I", second, 76),
+                    (4, 24) if contract.channels == 3 else (2, 8),
+                )
+                self.assertEqual(
+                    struct.unpack_from("<6I", second, 92),
+                    (contract.dpi, contract.dpi, 0, 0, contract.width, contract.height),
+                )
 
-        changed_offsets = [
-            index for index, pair in enumerate(zip(first, second)) if pair[0] != pair[1]
-        ]
+    def test_rejects_raster_channels_inconsistent_with_wire_mode(self) -> None:
+        for contract, channels in ((RGB300_A4_CONTRACT, 1), (GREYSCALE300_A4_CONTRACT, 3)):
+            with self.subTest(contract=contract.name), self.assertRaises(ValueError):
+                replace(contract, channels=channels).settings_packet()
 
-        self.assertEqual(changed_offsets, [16, 17, 18, 19, 20, 21])
+    def test_rejects_unrecorded_settings(self) -> None:
+        for changes in (
+            {"name": "unknown"},
+            {"width": 2480},
+            {"height": 3508},
+            {"dpi": 75},
+            {"dpi": 1200},
+            {"dpi": -1},
+            {"channels": 2},
+            {"deadline_seconds": 181},
+            {"max_bands": 16385},
+        ):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                replace(RGB300_A4_CONTRACT, **changes).settings_packet()
 
 
 if __name__ == "__main__":

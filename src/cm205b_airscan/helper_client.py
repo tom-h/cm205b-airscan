@@ -11,11 +11,16 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .contract import RGB300_A4_CONTRACT, RGB600_A4_CONTRACT
+from .coordinator import CM205B_IDENTITY
+from .geometry import ScanRegion
 from .linux import LinuxCoordinatedHost
+from .native_rgb600 import native_request, plan_native_rgb600
 from .physical import (
     AcquisitionIntegrityError,
     PhysicalAcquisitionResult,
+    UnsupportedScannerError,
     UsbDeviceIdentity,
+    validated_physical_document,
 )
 from .raster import MAX_JPEG_BYTES, MAX_RGB600_DOCUMENT_BYTES
 from .source import ScanSourceCancelled
@@ -44,12 +49,15 @@ class HelperExecutionError(AcquisitionIntegrityError):
         super().__init__(f"scanner helper failed during {phase}")
 
 
-def _run_helper(command: tuple[str, ...]) -> subprocess.CompletedProcess[bytes]:
+def _run_helper(
+    command: tuple[str, ...], request: bytes | None = None
+) -> subprocess.CompletedProcess[bytes]:
     # The privileged child owns its deadline and cleanup. Do not time out sudo
     # and risk abandoning that child while it owns the scanner.
     return subprocess.run(
         command,
-        stdin=subprocess.DEVNULL,
+        stdin=subprocess.DEVNULL if request is None else None,
+        input=request,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         check=False,
@@ -262,3 +270,40 @@ class Rgb600PrivilegedHelperBoundary(PrivilegedHelperBoundary):
             expected_raster_bytes=RGB600_A4_CONTRACT.expected_raster_bytes,
             max_document_bytes=MAX_RGB600_DOCUMENT_BYTES,
         )
+
+
+class NativeRgb600HelperSource:
+    """Use the existing no-argument helper with a bounded eSCL selection on stdin."""
+
+    def __init__(
+        self,
+        *,
+        state_directory: Path,
+        probe_identity: Callable[[], UsbDeviceIdentity] | None = None,
+        run_command: Callable[
+            [tuple[str, ...], bytes], subprocess.CompletedProcess[bytes]
+        ] = _run_helper,
+    ) -> None:
+        self._directory = state_directory
+        self._probe_identity = probe_identity
+        self._run_command = run_command
+
+    def scan_region(self, region: ScanRegion, *, cancel_requested: Callable[[], bool]) -> bytes:
+        plan = plan_native_rgb600(region)
+        if plan is None:
+            raise AcquisitionIntegrityError(
+                "RGB600 selection is not eligible for native acquisition"
+            )
+        boundary = PrivilegedHelperBoundary(
+            state_directory=self._directory,
+            probe_identity=self._probe_identity,
+            run_command=lambda command: self._run_command(command, native_request(region)),
+            helper_command=RGB600_HELPER_COMMAND,
+            artifact_name="scan-600.jpg",
+            expected_raster_bytes=plan.expected_raster_bytes,
+            max_document_bytes=MAX_RGB600_DOCUMENT_BYTES,
+        )
+        if boundary.probe_identity() != CM205B_IDENTITY:
+            raise UnsupportedScannerError("unsupported scanner; expected USB 0550:00ff")
+        result = boundary.acquire_rgb600_a4_jpeg(cancel_requested=cancel_requested)
+        return validated_physical_document(result, expected_raster_bytes=plan.expected_raster_bytes)

@@ -35,6 +35,15 @@ rejects connections outside the configured LANs before handling HTTP. Systemd
 also constrains network scope. Existing Avahi publishing is used only when
 explicitly configured; loopback deployments can disable discovery.
 
+The optional Boolean `approximate_rgb600_regions` defaults to `false`. Set it
+in the private runtime input when building a candidate bundle; use the same
+reviewed scanner-scope plan and rollback as any other configuration change.
+No sudoers or helper-command argument changes are required. When enabled,
+the existing RGB600 helper accepts only a bounded eSCL selection on standard
+input and independently validates the native window plan. Empty standard input
+still requests a full-page scan. Leave the setting off for exact region
+placement or until the opt-in route has been verified on the installation.
+
 Before applying, run preflight for the intended operation and save the complete
 private plan. The mutating command requires that exact plan via `--plan`; it
 rechecks the configuration, artifacts, targets, directory metadata, host facts

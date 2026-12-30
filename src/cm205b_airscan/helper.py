@@ -16,6 +16,7 @@ from .acquisition import (
     Rgb300A4Acquisition,
     Rgb300PreviewAcquisition,
     Rgb600A4Acquisition,
+    _RecordedRasterAcquisition,
 )
 from .contract import (
     GREYSCALE300_A4_CONTRACT,
@@ -23,9 +24,17 @@ from .contract import (
     RGB300_PREVIEW_CONTRACT,
     RGB600_A4_CONTRACT,
 )
-from .coordinator import PRINT_QUEUES, CoordinatedPhysicalBoundary
+from .coordinator import CM205B_IDENTITY, PRINT_QUEUES, CoordinatedPhysicalBoundary
 from .linux import LinuxCoordinatedHost, LinuxHostPaths
-from .physical import PhysicalGreyscale300A4Source, PhysicalRgb300A4Source, PhysicalRgb600A4Source
+from .native_rgb600 import OPT_IN, NativeRgb600Plan, plan_native_rgb600, read_native_request
+from .physical import (
+    AcquisitionIntegrityError,
+    PhysicalGreyscale300A4Source,
+    PhysicalRgb300A4Source,
+    PhysicalRgb600A4Source,
+    UnsupportedScannerError,
+    validated_physical_document,
+)
 from .preview import (
     MAX_PREVIEW_JPEG_BYTES,
     PhysicalRgb300PreviewSource,
@@ -37,8 +46,10 @@ from .raster import (
     PillowGreyscale300A4Encoder,
     PillowRgb300A4Encoder,
     PillowRgb600A4Encoder,
+    encode_native_rgb600_jpeg,
 )
 from .retry import RetryingPhysicalBoundary
+from .source import ScanSourceCancelled
 from .usb import LibusbScannerTransport
 
 
@@ -99,6 +110,45 @@ def _physical_source(
         )
     )
     return _MODES[kind][3](boundary=boundary)
+
+
+class _NativeRgb600Source:
+    def __init__(
+        self, plan: NativeRgb600Plan, *, print_queues: tuple[str, ...], scanner_lock: Path
+    ) -> None:
+        self._plan = plan
+        self._boundary = CoordinatedPhysicalBoundary(
+            host=LinuxCoordinatedHost(
+                allowed_queues=print_queues, paths=LinuxHostPaths(scanner_lock=scanner_lock)
+            ),
+            print_queues=print_queues,
+            acquisition=None,
+        )
+
+    def scan(self, *, cancel_requested: Callable[[], bool]) -> bytes:
+        if cancel_requested():
+            raise ScanSourceCancelled("scan cancellation completed")
+        if self._boundary.probe_identity() != CM205B_IDENTITY:
+            raise UnsupportedScannerError("unsupported scanner; expected USB 0550:00ff")
+
+        def observe(event: dict[str, object]) -> None:
+            if event["cleanup_recovery"] and event["cleanup_succeeded"]:
+                raise AcquisitionIntegrityError("native scan required unlock recovery")
+
+        acquisition = _RecordedRasterAcquisition(
+            contract=self._plan,
+            transport_factory=lambda: LibusbScannerTransport(read_ahead=False),
+            encode=lambda raster: encode_native_rgb600_jpeg(raster, self._plan),
+            drain_on_cancel=True,
+            overrun_drain_reference=RGB600_A4_CONTRACT,
+            diagnostic_observer=observe,
+        )
+        result = self._boundary.acquire_native_rgb600(
+            self._plan, operation=acquisition.acquire, cancel_requested=cancel_requested
+        )
+        return validated_physical_document(
+            result, expected_raster_bytes=self._plan.expected_raster_bytes
+        )
 
 
 def _service_owner() -> tuple[int, int]:
@@ -220,8 +270,9 @@ def run_mode_helper(
     argv: Sequence[str],
     output: BinaryIO,
     config_loader: Callable[[], dict] | None = None,
+    request_fd: int | None = None,
 ) -> int:
-    """Both command forms fix the mode; configuration cannot select a contract."""
+    """Select an approved fixed mode; installed RGB600 may accept a bounded region request."""
     if argv or kind not in _MODES:
         _emit(output, {"schema": 1, "status": "failed"})
         return 64
@@ -235,6 +286,25 @@ def run_mode_helper(
             return _service_owner() if account is None else (account.pw_uid, account.pw_gid)
 
         contract, artifact, ceiling, _ = _MODES[kind]
+        region = (
+            read_native_request(request_fd) if kind == "rgb600" and request_fd is not None else None
+        )
+        raster_bytes = contract.expected_raster_bytes
+        if region is None:
+
+            def source_factory() -> DocumentSource:
+                return _physical_source(kind, print_queues=queues, scanner_lock=lock)
+        else:
+            if config is None or config.get(OPT_IN) is not True:
+                raise ValueError("approximate RGB600 regions are disabled")
+            plan = plan_native_rgb600(region)
+            if plan is None:
+                raise ValueError("RGB600 selection is not eligible for native acquisition")
+            raster_bytes = plan.expected_raster_bytes
+
+            def source_factory() -> DocumentSource:
+                return _NativeRgb600Source(plan, print_queues=queues, scanner_lock=lock)
+
         return run_helper(
             argv=(),
             state_directory=Path(
@@ -242,9 +312,9 @@ def run_mode_helper(
             ),
             output=output,
             owner=owner,
-            source_factory=lambda: _physical_source(kind, print_queues=queues, scanner_lock=lock),
+            source_factory=source_factory,
             artifact_name=artifact,
-            expected_raster_bytes=contract.expected_raster_bytes,
+            expected_raster_bytes=raster_bytes,
             max_document_bytes=ceiling,
         )
     except Exception:

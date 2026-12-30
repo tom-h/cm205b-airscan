@@ -2,11 +2,13 @@ import ctypes
 import threading
 import time
 import unittest
+from types import SimpleNamespace
 
 from cm205b_airscan.acquisition import MAX_BAND_BYTES, Rgb300A4Acquisition
 from cm205b_airscan.contract import RGB300_PREVIEW_CONTRACT
-from cm205b_airscan.physical import AcquisitionIntegrityError
+from cm205b_airscan.physical import AcquisitionIntegrityError, UsbBulkReadError
 from cm205b_airscan.usb import (
+    CtypesLibusbApi,
     LibusbScannerTransport,
     PipelinedBulkReadStream,
     _CtypesAsyncBulkReadEngine,
@@ -374,6 +376,23 @@ class UsbLifetimeTest(unittest.TestCase):
 
 
 class LibusbTransportTest(unittest.TestCase):
+    def test_synchronous_read_timeout_exposes_valid_partial_count_only(self):
+        api = CtypesLibusbApi.__new__(CtypesLibusbApi)
+        for code, transferred, expected in ((-7, 3, 3), (-7, 9, None), (-9, 3, None)):
+            with self.subTest(code=code, transferred=transferred):
+
+                def bulk(_handle, _endpoint, buffer, _size, count, _timeout):
+                    buffer[:3] = b"rgb"
+                    ctypes.cast(count, ctypes.POINTER(ctypes.c_int))[0] = transferred
+                    return code
+
+                api._usb = SimpleNamespace(libusb_bulk_transfer=bulk)
+                with self.assertRaises(UsbBulkReadError) as failure:
+                    api.bulk_read(None, 0x82, 8, 30_000)
+                self.assertEqual(failure.exception.code, code)
+                self.assertEqual(failure.exception.received_bytes, expected)
+                self.assertNotIn("rgb", str(failure.exception))
+
     @staticmethod
     def _acquire_with_usb(api):
         class Guard:
